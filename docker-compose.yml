@@ -13,6 +13,18 @@ services:
     networks:
       - db
     restart: unless-stopped
+  gateway:
+    container_name: flight-gateway-service
+    build:
+      context: ./flight-gateway-service
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+    networks:
+      - db
+    restart: unless-stopped
 
 networks:
   db:
