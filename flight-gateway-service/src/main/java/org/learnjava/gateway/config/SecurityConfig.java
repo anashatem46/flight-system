@@ -31,6 +31,7 @@ public class SecurityConfig {
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers(HttpMethod.POST, "/api/v1/auth/register").permitAll()
                         .pathMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/v1/flights/search").permitAll()
 
                         .pathMatchers("/api/v1/users/internal", "/api/v1/users/internal/**").permitAll()
                         .pathMatchers("/actuator/health", "/actuator/info").permitAll()
