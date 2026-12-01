@@ -1,15 +1,115 @@
 services:
   db:
-    container_name: postgres-spring-boot
-    image: postgres:latest
+    container_name: flight-postgres
+    image: postgres:18
     environment:
-      POSTGRES_USER: Anas
-      POSTGRES_PASSWORD: password
+      POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is required}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      POSTGRES_DB: postgres
       PGDATA: /data/postgres
     volumes:
       - db:/data/postgres
     ports:
-      - "5332:5435"
+      - "127.0.0.1:5332:5432"
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d postgres" ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - db
+    restart: unless-stopped
+
+  db-init:
+    image: postgres:18
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGDATABASE: postgres
+      PGUSER: ${DB_USERNAME:?DB_USERNAME is required}
+      PGPASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    volumes:
+      - ./docker/init-databases.sql:/init-databases.sql:ro
+    command: [ "psql", "-v", "ON_ERROR_STOP=1", "-f", "/init-databases.sql" ]
+    networks:
+      - db
+
+  gateway:
+    container_name: flight-gateway-service
+    build:
+      context: ./flight-gateway-service
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      AUTH_SERVICE_URL: http://auth:8085
+      USER_SERVICE_URL: http://user:8082
+      BOOKING_SERVICE_URL: http://booking:8081
+      SEARCH_SERVICE_URL: http://search:8086
+    networks:
+      - db
+    restart: unless-stopped
+  auth:
+    container_name: flight-auth-service
+    build:
+      context: ./flight-auth-service
+      dockerfile: Dockerfile
+    environment:
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?INTERNAL_SERVICE_TOKEN is required}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      USER_SERVICE_URL: http://user:8082
+    networks:
+      - db
+    restart: unless-stopped
+  booking:
+    container_name: flight-booking-service
+    build:
+      context: ./flight-booking-service
+      dockerfile: Dockerfile
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      DB_URL: jdbc:postgresql://db:5432/postgres
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+    networks:
+      - db
+    restart: unless-stopped
+
+  user:
+    container_name: flight-user-service
+    build:
+      context: ./flight-user-service
+      dockerfile: Dockerfile
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?INTERNAL_SERVICE_TOKEN is required}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
+      DB_URL: jdbc:postgresql://db:5432/flight_user_db
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+    networks:
+      - db
+    restart: unless-stopped
+  search:
+    build:
+      context: ./flight-search-service
+      dockerfile: Dockerfile
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?INTERNAL_SERVICE_TOKEN is required}
+      DB_URL: jdbc:postgresql://db:5432/flight_search_db
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
     networks:
       - db
     restart: unless-stopped
